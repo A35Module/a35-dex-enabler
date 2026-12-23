@@ -59,7 +59,7 @@ jobs:
           javac -d stub_out stub/de/robv/android/xposed/*.java stub/de/robv/android/xposed/callbacks/*.java
           (cd stub_out && zip -r ../libs/api-82.jar de/)
 
-          NS="http://android.com""/apk/res/android"
+          NS="http://schemas.""https://android.com"
           cat << EOF > AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="$NS"
@@ -123,6 +123,7 @@ jobs:
           "$BUILD_TOOLS/zipalign" -f -p 4 unaligned.apk aligned.apk
           keytool -genkeypair -keystore debug.keystore -storepass android -alias key -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=A35 module"
           "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --out A35_DeX_Enabler.apk aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose A35_DeX_Enabler.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
