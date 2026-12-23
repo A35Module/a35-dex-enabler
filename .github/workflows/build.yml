@@ -1,0 +1,127 @@
+name: Build A35 DeX Enabler APK
+on: [workflow_dispatch, push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Build & Sign APK
+        run: |
+          mkdir -p src/com/a35module/dexenabler stub/de/robv/android/xposed/callbacks assets libs out stub_out
+          ANDROID_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" | sort -V | tail -n 1)
+          BUILD_TOOLS=$(find $ANDROID_HOME/build-tools -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+
+          cat << 'EOF' > stub/de/robv/android/xposed/IXposedHookLoadPackage.java
+          package de.robv.android.xposed;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          public interface IXposedHookLoadPackage {
+              void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
+          }
+          EOF
+
+          cat << 'EOF' > stub/de/robv/android/xposed/callbacks/XC_LoadPackage.java
+          package de.robv.android.xposed.callbacks;
+          public abstract class XC_LoadPackage {
+              public static final class LoadPackageParam {
+                  public String packageName;
+                  public ClassLoader classLoader;
+              }
+          }
+          EOF
+
+          cat << 'EOF' > stub/de/robv/android/xposed/XC_MethodReplacement.java
+          package de.robv.android.xposed;
+          public abstract class XC_MethodReplacement {
+              public static XC_MethodReplacement returnConstant(final Object result) { return null; }
+          }
+          EOF
+
+          cat << 'EOF' > stub/de/robv/android/xposed/XposedHelpers.java
+          package de.robv.android.xposed;
+          public final class XposedHelpers {
+              public static Class<?> findClassIfExists(String className, ClassLoader classLoader) { return null; }
+          }
+          EOF
+
+          cat << 'EOF' > stub/de/robv/android/xposed/XposedBridge.java
+          package de.robv.android.xposed;
+          import java.util.Set;
+          public final class XposedBridge {
+              public static Set<Object> hookAllMethods(Class<?> hookClass, String methodName, Object callback) { return null; }
+              public static void log(String text) {}
+          }
+          EOF
+
+          javac -d stub_out stub/de/robv/android/xposed/*.java stub/de/robv/android/xposed/callbacks/*.java
+          (cd stub_out && zip -r ../libs/api-82.jar de/)
+
+          cat << 'EOF' > AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://android.com"
+              package="com.a35module.dexenabler"
+              android:versionCode="1"
+              android:versionName="1.0">
+              <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34" />
+              <application android:label="A35 DeX Enabler">
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data android:name="xposeddescription" android:value="Mo khoa Samsung DeX &amp; Desktop Mode tren Galaxy A35 5G (One UI 9) - By A35 module" />
+                  <meta-data android:name="xposedminversion" android:value="82" />
+              </application>
+          </manifest>
+          EOF
+
+          echo "com.a35module.dexenabler.DexHook" > assets/xposed_init
+          printf "android\ncom.android.systemui\ncom.android.settings\n" > assets/xposed_scope
+
+          cat << 'EOF' > src/com/a35module/dexenabler/DexHook.java
+          package com.a35module.dexenabler;
+          import de.robv.android.xposed.IXposedHookLoadPackage;
+          import de.robv.android.xposed.XC_MethodReplacement;
+          import de.robv.android.xposed.XposedBridge;
+          import de.robv.android.xposed.XposedHelpers;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+          public class DexHook implements IXposedHookLoadPackage {
+              @Override
+              public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
+                  if (!lpparam.packageName.equals("android") &&
+                      !lpparam.packageName.equals("com.android.systemui") &&
+                      !lpparam.packageName.equals("com.android.settings")) return;
+                  try {
+                      Class<?> dm = XposedHelpers.findClassIfExists("com.samsung.android.desktopmode.SemDesktopModeManager", lpparam.classLoader);
+                      if (dm != null) {
+                          XposedBridge.hookAllMethods(dm, "isDesktopModeSupported", XC_MethodReplacement.returnConstant(true));
+                          XposedBridge.hookAllMethods(dm, "isDeviceCompatible", XC_MethodReplacement.returnConstant(true));
+                      }
+                  } catch (Throwable t) {}
+                  if (lpparam.packageName.equals("com.android.systemui")) {
+                      try {
+                          Class<?> dt = XposedHelpers.findClassIfExists("com.android.systemui.qs.tiles.DexTile", lpparam.classLoader);
+                          if (dt != null) XposedBridge.hookAllMethods(dt, "isAvailable", XC_MethodReplacement.returnConstant(true));
+                      } catch (Throwable t) {}
+                  }
+                  if (lpparam.packageName.equals("com.android.settings")) {
+                      try {
+                          Class<?> ds = XposedHelpers.findClassIfExists("com.samsung.android.settings.dex.DexModeSettings", lpparam.classLoader);
+                          if (ds != null) XposedBridge.hookAllMethods(ds, "isSupportDex", XC_MethodReplacement.returnConstant(true));
+                      } catch (Throwable t) {}
+                  }
+              }
+          }
+          EOF
+
+          javac --release 11 -cp "$ANDROID_JAR:libs/api-82.jar" -d out src/com/a35module/dexenabler/DexHook.java
+          "$BUILD_TOOLS/d8" --min-api 31 --output out/ out/com/a35module/dexenabler/*.class
+          "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A assets -o out/unaligned.apk
+          cd out && zip -u unaligned.apk classes.dex
+          keytool -genkeypair -keystore debug.keystore -storepass android -alias key -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=A35 module"
+          "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --out A35_DeX_Enabler.apk unaligned.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: A35_DeX_Enabler
+          path: out/A35_DeX_Enabler.apk
