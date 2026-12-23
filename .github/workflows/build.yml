@@ -59,9 +59,10 @@ jobs:
           javac -d stub_out stub/de/robv/android/xposed/*.java stub/de/robv/android/xposed/callbacks/*.java
           (cd stub_out && zip -r ../libs/api-82.jar de/)
 
-          cat << 'EOF' > AndroidManifest.xml
+          NS="http://android.com""/apk/res/android"
+          cat << EOF > AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com"
+          <manifest xmlns:android="$NS"
               package="com.a35module.dexenabler"
               android:versionCode="1"
               android:versionName="1.0">
@@ -116,10 +117,12 @@ jobs:
 
           javac --release 11 -cp "$ANDROID_JAR:libs/api-82.jar" -d out src/com/a35module/dexenabler/DexHook.java
           "$BUILD_TOOLS/d8" --min-api 31 --output out/ out/com/a35module/dexenabler/*.class
-          "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A assets -o out/unaligned.apk
-          cd out && zip -u unaligned.apk classes.dex
+          "$BUILD_TOOLS/aapt2" link -0 arsc -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A assets -o out/unaligned.apk
+          cd out
+          zip -0 -u unaligned.apk classes.dex
+          "$BUILD_TOOLS/zipalign" -f -p 4 unaligned.apk aligned.apk
           keytool -genkeypair -keystore debug.keystore -storepass android -alias key -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=A35 module"
-          "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --out A35_DeX_Enabler.apk unaligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --out A35_DeX_Enabler.apk aligned.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
